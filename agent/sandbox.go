@@ -59,6 +59,7 @@ type SandboxRunInfo struct {
 	// sandbox execution or policy check so operator scope approvals and
 	// revocations apply immediately inside an already-running intent or round.
 	ResolveScope func() (domains, cidrs []string)
+	DenyRules    []sandbox.DenyRule // block rules layered over the allowlists
 }
 
 type sandboxCtxKey struct{}
@@ -136,6 +137,7 @@ func ExecInSandbox(ctx context.Context, argv []string, workingDir string, timeou
 		Env:          sandbox.FilterPanelEnv(env),
 		ScopeDomains: info.ScopeDomains,
 		ScopeCIDRs:   info.ScopeCIDRs,
+		DenyRules:    info.DenyRules,
 	}
 	resp, err := ex.Runner.Exec(ctx, info.TaskID, req)
 	// A run deadline or task cancellation says nothing about runner health.
@@ -226,6 +228,12 @@ func SandboxEgressPolicy(ctx context.Context) *sandbox.EgressPolicy {
 	info, _ := ResolveSandboxRunInfo(ctx)
 	pol, err := sandbox.NewEgressPolicy(info.TaskID, info.ScopeDomains, info.ScopeCIDRs, nil)
 	if err != nil {
+		pol, _ = sandbox.NewEgressPolicy(info.TaskID, nil, nil, nil)
+		return pol
+	}
+	if err := pol.SetDeny(info.DenyRules); err != nil {
+		// A block rule that cannot be parsed must not widen egress: an empty
+		// policy allows nothing.
 		pol, _ = sandbox.NewEgressPolicy(info.TaskID, nil, nil, nil)
 	}
 	return pol
