@@ -21,16 +21,22 @@ type Deps struct {
 	Store   *store.Store
 	// ProxyEnabled reports whether this process is running the recording proxy.
 	ProxyEnabled bool
+	// AllowReplay registers request_send (the three-gate request sender).
+	// It stays off unless the operator started the plugin with --enable-replay.
+	AllowReplay bool
 }
 
 // BuildTools returns the full MCP tool set: traffic analysis (A), project and
 // scope compliance (B), asset coverage memory (C), evidence and SRC reports
-// (D).
+// (D), and the opt-in gated request sender.
 func BuildTools(d Deps) []Tool {
 	var out []Tool
 	out = append(out, trafficTools(d)...)
 	out = append(out, stateTools(d)...)
 	out = append(out, findingTools(d)...)
+	if d.AllowReplay {
+		out = append(out, sendTools(d)...)
+	}
 	return out
 }
 

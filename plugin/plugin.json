@@ -9,14 +9,17 @@
   "mcp": {
     "transport": "stdio",
     "command": "bin/artex-mcp",
-    "args": ["serve", "--data", "~/.artex", "--proxy", "127.0.0.1:8788"]
+    "args": ["serve", "--data", "~/.artex", "--proxy="]
   },
   "capabilities": {
     "tools": 16,
+    "optional_tools": ["request_send (three-gate single request with out-of-band human TTY CLI approval, --enable-replay)"],
     "transport": ["stdio", "streamable-http"]
   },
+  "rules": "rules/AGENTS.md",
   "skills": {
     "core": [
+      "src-safety-rules",
       "src-passive-triage",
       "src-report-draft",
       "finding-evidence",
@@ -30,7 +33,9 @@
   },
   "compliance": {
     "default_mode": "passive",
+    "automated_execution_forbidden": true,
     "active_testing_tools": false,
+    "out_of_band_tty_approval": true,
     "human_verification_required": true,
     "submits_reports": false
   }

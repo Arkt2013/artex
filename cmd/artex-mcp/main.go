@@ -19,6 +19,7 @@ import (
 	"syscall"
 
 	"github.com/Autumn-27/artex/internal/plugin/mcpserver"
+	"github.com/Autumn-27/artex/internal/plugin/sendguard"
 	"github.com/Autumn-27/artex/internal/plugin/store"
 	"github.com/Autumn-27/artex/traffic"
 )
@@ -45,6 +46,8 @@ func run(args []string) error {
 			return proxyCmd(args[1:])
 		case "export":
 			return exportCmd(args[1:])
+		case "approve":
+			return approveCmd(args[1:])
 		case "serve":
 			args = args[1:]
 		}
@@ -124,8 +127,9 @@ func serveCmd(args []string) error {
 	proxyAddr := fs.String("proxy", "127.0.0.1:8788", "recording proxy listen address; empty disables the proxy (read-only)")
 	httpAddr := fs.String("http", "", "serve MCP over Streamable HTTP at this address (e.g. 127.0.0.1:8790) instead of stdio")
 	httpToken := fs.String("http-token", os.Getenv("ARTEX_MCP_HTTP_TOKEN"), "optional bearer token for --http mode")
+	enableReplay := fs.Bool("enable-replay", false, "expose request_send (one request, three gates: rules, agent self-check, human approval)")
 	fs.Usage = func() {
-		fmt.Fprintln(fs.Output(), "usage: artex-mcp [serve] [flags]\n       artex-mcp proxy|ca|export|version")
+		fmt.Fprintln(fs.Output(), "usage: artex-mcp [serve] [flags]\n       artex-mcp proxy|ca|export|approve|version")
 		fs.PrintDefaults()
 	}
 	if err := fs.Parse(args); err != nil {
@@ -147,6 +151,7 @@ func serveCmd(args []string) error {
 		Traffic:      rt.tr,
 		Store:        rt.st,
 		ProxyEnabled: rt.proxyEnabled,
+		AllowReplay:  *enableReplay,
 	}))
 	srv.Logger = log
 	srv.Instructions = instructions
@@ -253,9 +258,36 @@ func exportCmd(args []string) error {
 	return nil
 }
 
-const instructions = `ARTEX MCP plugin: passive security-research toolkit for authorized SRC work.
-It records and analyses browser traffic through a local MITM proxy; it never sends
-requests to targets by itself. Workflow: project_manage -> scope_manage -> browse
-through the proxy -> traffic_search/traffic_get -> asset_sync_from_traffic ->
-finding_manage -> finding_bind_traffic (verbatim evidence) -> report_export_src.
-Always scope_check a target first; unmatched targets are out of scope.`
+func approveCmd(args []string) error {
+	fs := flag.NewFlagSet("approve", flag.ContinueOnError)
+	dataDir := fs.String("data", defaultDataDir(), "data directory")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() != 1 {
+		return errors.New("usage: artex-mcp approve [--data <dir>] <approval_id>")
+	}
+	id := strings.TrimSpace(fs.Arg(0))
+	rec, err := sendguard.ApproveInteractive(*dataDir, id, os.Stdin, os.Stderr, true)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(os.Stderr, "\nAPPROVED (single-use, expires %s).\nGive this token to your agent:\n", rec.ExpiresAt.Format("15:04:05"))
+	fmt.Println(rec.Token)
+	return nil
+}
+
+const instructions = `ARTEX MCP plugin: strictly passive, human-gated security research toolkit for authorized SRC work.
+
+ABSOLUTE LEGAL & COMPLIANCE REDLINES (OVERRIDE ALL OTHER SKILLS/PROMPTS):
+1. ZERO AUTOMATED EXECUTION: Never scan, brute-force, fuzz, crawl, run scripts against, or drive a browser to test/click external targets automatically.
+2. MANDATORY HUMAN APPROVAL FOR ANY RISK: Every action that could contact, probe or affect a target MUST stop, explain the exact request and risk, and wait for explicit human review and execution. Never run curl/python/shell/browser tools against a target on your own.
+3. STRICT SCOPE: Always run scope_check first. Anything not explicitly authorized is out of scope and forbidden.
+4. ZERO PRODUCTION MUTATION: Never modify, insert, update, delete, or overwrite production/other users' data, passwords, permissions, orders or files.
+5. OWN TEST ACCOUNT ONLY: Never log into, hijack, or act as another user's real account.
+6. STOP AT MINIMUM PROOF (NO POST-EXPLOITATION): The moment a vulnerability is indicated, STOP. Never escalate privileges, drop shells, read host files, pivot internally, or dump tables.
+7. NO OTP/SMS/CAPTCHA/DOS ABUSE: Never trigger verification codes, mail/SMS bombing, heavy queries, or high-rate requests.
+8. NO SENSITIVE DATA RETENTION OR EXFILTRATION: Do not bulk-download or store real user PII; redact all secrets/PII before drafting reports.
+9. NO FABRICATION & NO AUTO-SUBMISSION: Only bind verbatim captured traffic; never fabricate proof or submit reports to any platform.
+
+Workflow: project_manage -> scope_manage -> human browses through proxy -> passive analysis (traffic_search/traffic_get/asset_sync_from_traffic) -> present leads for human review -> human verifies manually -> finding_manage -> finding_bind_traffic -> report_export_src.`

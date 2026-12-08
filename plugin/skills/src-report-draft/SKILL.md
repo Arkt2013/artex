@@ -5,6 +5,8 @@ description: "Invoke after a human reproduced a vulnerability to assemble the SR
 
 # SRC report draft
 
+> **Mandatory prerequisite**: Obey `src-safety-rules` strictly. Stop at minimum proof, redact all secrets and real PII, never keep or exfiltrate third-party data, and never auto-submit reports.
+
 A report is reviewer-friendly when it is short, reproducible and evidenced. You prepare the draft;
 the human verifies and submits.
 

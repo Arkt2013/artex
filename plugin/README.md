@@ -79,7 +79,7 @@ Shared mode: run one long-lived server for several agent sessions:
 plugin/bin/artex-mcp serve --http 127.0.0.1:8790 --proxy 127.0.0.1:8788
 ```
 
-## Tools (16)
+## Tools (16 + 1 opt-in)
 
 | Tool | Read-only | Purpose |
 | --- | --- | --- |
@@ -99,6 +99,27 @@ plugin/bin/artex-mcp serve --http 127.0.0.1:8790 --proxy 127.0.0.1:8788
 | `finding_manage` | no | draft, update, read, list findings |
 | `finding_bind_traffic` | no | bind verbatim evidence (rejects fakes) |
 | `report_export_src` | yes | redacted Markdown SRC draft + checklist |
+| `request_send` | no (opt-in) | ONE request behind three gates: hard rules, agent self-check, explicit human approval (`--enable-replay`) |
+
+## Opt-in request sending
+
+`request_send` exists only with `--enable-replay` (or `install.sh --enable-replay`).
+Each send passes three gates, in order:
+
+1. **Hard rules** (`internal/plugin/sendguard`): target must be `in_scope`,
+   http(s) only, method limited to GET/HEAD/OPTIONS/POST/PUT/PATCH (DELETE and
+   friends never), body ≤ 64 KiB, ≤ 50 headers, no embedded URL credentials, no
+   header injection, no destructive payloads (DROP TABLE, `rm -rf`, shell exec…).
+   A blocker can never be overridden by the later gates.
+2. **Agent self-check**: the caller must state `purpose`, `expected_result`,
+   `risk_notes` and attest `minimal=true`, otherwise no preview is built.
+3. **Human approval**: `action=preview` returns an `approval_id` plus the exact
+   request and a risk verdict; `action=send` needs that id and
+   `approved_by_user=true` after you explicitly approve. Ids are single-use,
+   expire after 10 minutes, with a 3 s interval and 25 sends per run.
+
+Every sent exchange goes through the recording proxy, so it is captured like
+normal traffic and can be bound as evidence afterwards.
 
 ## Skills
 

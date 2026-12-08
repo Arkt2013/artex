@@ -91,11 +91,16 @@ Hand-written, dependency-free JSON-RPC 2.0:
 - `finding_bind_traffic` refuses a quote that is not a literal substring of
   the exchange, and an exchange id that does not exist.
 - `report_export_src` redacts before writing and lists missing elements.
+- `request_send` (opt-in, `--enable-replay`) is the only tool that sends
+  traffic. Preview and send are separate calls; the approval id is single-use;
+  rules re-run at send time.
 
 ## Security posture
 
-- **No outbound requests to targets** are exposed as tools; the only network
-  listener is the local recording proxy and optional loopback MCP HTTP.
+- **No outbound requests to targets** are exposed by default; with
+  `--enable-replay`, `request_send` sends exactly one request per preview that a
+  human explicitly approved, through the recording proxy (three gates: hard
+  rules → agent self-check → human approval).
 - **Scope first**: every workflow skill instructs `scope_check` before target
   interaction; unmatched targets are out of scope.
 - **Evidence integrity**: bindings are verbatim-checked against stored bytes.

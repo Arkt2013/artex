@@ -58,12 +58,16 @@ export default {
     const proxy = opts.proxy !== undefined ? String(opts.proxy) : (process.env.ARTEX_MCP_PROXY ?? "");
     const serverName = opts.serverName || "artex";
 
+    const replay = opts.replay === true || opts.replay === "true" || process.env.ARTEX_MCP_ENABLE_REPLAY === "1";
+    const command = [binary, "serve", "--data", dataDir, `--proxy=${proxy}`];
+    if (replay) command.push("--enable-replay");
+
     ctx.mcp.transform((reg) => {
       if (typeof reg.get === "function" && reg.get(serverName)) return;
       if (typeof reg.set === "function") {
         reg.set(serverName, {
           type: "local",
-          command: [binary, "serve", "--data", dataDir, `--proxy=${proxy}`],
+          command,
           cwd: os.homedir()
         });
       }

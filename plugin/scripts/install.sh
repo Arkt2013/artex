@@ -18,6 +18,7 @@ SERVER_NAME="${ARTEX_MCP_NAME:-artex}"
 AGENTS=""
 BUILD=1
 SKILLS=0
+REPLAY=0
 
 usage() {
   cat <<EOF
@@ -32,6 +33,8 @@ Options:
   --name <name>    MCP/plugin name in the configs (default: artex)
   --no-build       use the existing $BIN instead of building it
   --skills         link bundled skills for agents without unified plugin bundles (cursor)
+  --enable-replay  expose request_send: one request per call behind three gates
+                   (hard rules, agent self-check, explicit human approval)
   -h, --help
 EOF
 }
@@ -45,6 +48,7 @@ while [ "$#" -gt 0 ]; do
     --name) SERVER_NAME="$2"; shift 2 ;;
     --no-build) BUILD=0; shift ;;
     --skills) SKILLS=1; shift ;;
+    --enable-replay) REPLAY=1; shift ;;
     -h|--help) usage; exit 0 ;;
     *) echo "unknown option: $1" >&2; usage >&2; exit 2 ;;
   esac
@@ -76,14 +80,17 @@ merge_json() {
   else
     mkdir -p "$(dirname "$file")"
   fi
-  python3 - "$file" "$mode" "$SERVER_NAME" "$BIN" "$DATA_DIR" "$PROXY" "$PLUGIN_DIR/opencode" <<'PY'
+  python3 - "$file" "$mode" "$SERVER_NAME" "$BIN" "$DATA_DIR" "$PROXY" "$PLUGIN_DIR/opencode" "$REPLAY" <<'PY'
 import json, os, sys
-path, mode, name, binary, data, proxy, opencode_plugin_dir = sys.argv[1:8]
+path, mode, name, binary, data, proxy, opencode_plugin_dir, replay = sys.argv[1:9]
 cfg = {}
 if os.path.exists(path) and os.path.getsize(path) > 0:
     with open(path) as f:
         cfg = json.load(f)
-entry_stdio = {"command": binary, "args": ["serve", "--data", data, f"--proxy={proxy}"]}
+args = ["serve", "--data", data, f"--proxy={proxy}"]
+if replay == "1":
+    args.append("--enable-replay")
+entry_stdio = {"command": binary, "args": args}
 if mode == "opencode":
     # Remove legacy standalone mcp.servers.<name> entry; unified plugin owns MCP + skills.
     if isinstance(cfg.get("mcp"), dict) and isinstance(cfg["mcp"].get("servers"), dict):
@@ -108,6 +115,8 @@ if mode == "opencode":
         opts["proxy"] = proxy
     if name != "artex":
         opts["serverName"] = name
+    if replay == "1":
+        opts["replay"] = True
     if opts:
         cleaned.append({"package": plugin_uri, "options": opts})
     else:
@@ -124,15 +133,15 @@ PY
 
 install_antigravity() {
   local dest="$HOME/.gemini/config/plugins/$SERVER_NAME"
-  mkdir -p "$dest/skills"
-  python3 - "$dest" "$SERVER_NAME" "$BIN" "$DATA_DIR" "$PROXY" <<'PY'
+  mkdir -p "$dest/skills" "$dest/rules"
+  python3 - "$dest" "$SERVER_NAME" "$BIN" "$DATA_DIR" "$PROXY" "$REPLAY" <<'PY'
 import json, os, sys
-dest, name, binary, data, proxy = sys.argv[1:6]
+dest, name, binary, data, proxy, replay = sys.argv[1:7]
 manifest = {
     "name": name,
     "displayName": "ARTEX Security Research",
-    "version": "0.1.0",
-    "description": "面向授权 SRC 工作的本地被动安全研究与流量分析插件（16 个 MCP 工具 + 8 个内置规范技能），支持流量录制检索、Scope 合规护栏、资产覆盖率台账与脱敏报告草稿生成。",
+    "version": "0.2.0",
+    "description": "面向授权 SRC 工作的本地被动安全研究与合规流量分析插件（16 个 MCP 工具 + 9 个内置技能 + 常驻法律合规红线规则），严格禁止自动化探测/改数据/越界/深入利用，所有风险动作强制人工审核。",
     "homepage": "https://github.com/wyf-yfw/ARTEX",
     "repository": "https://github.com/wyf-yfw/ARTEX",
     "suggestedPrompts": [
@@ -144,11 +153,14 @@ manifest = {
 with open(os.path.join(dest, "plugin.json"), "w") as f:
     json.dump(manifest, f, indent=2, ensure_ascii=False)
     f.write("\n")
+args = ["serve", "--data", data, f"--proxy={proxy}"]
+if replay == "1":
+    args.append("--enable-replay")
 mcp_cfg = {
     "mcpServers": {
         name: {
             "command": binary,
-            "args": ["serve", "--data", data, f"--proxy={proxy}"],
+            "args": args,
         }
     }
 }
@@ -157,6 +169,10 @@ with open(os.path.join(dest, "mcp_config.json"), "w") as f:
     f.write("\n")
 PY
   [ -f "$PLUGIN_DIR/README.md" ] && cp "$PLUGIN_DIR/README.md" "$dest/README.md"
+  if [ -f "$PLUGIN_DIR/rules/AGENTS.md" ]; then
+    cp "$PLUGIN_DIR/rules/AGENTS.md" "$dest/rules/AGENTS.md"
+    ok "installed always-on safety rules to $dest/rules/AGENTS.md"
+  fi
   install_skills "$dest/skills"
   ok "installed Antigravity unified plugin at $dest"
 }

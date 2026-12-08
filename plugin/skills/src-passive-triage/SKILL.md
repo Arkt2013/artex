@@ -5,6 +5,8 @@ description: "Invoke at the start of an SRC session to triage a target passively
 
 # SRC passive triage
 
+> **Mandatory prerequisite**: Read and obey `src-safety-rules` first. Never perform automated target interaction, scanning, browser auto-testing, account login, data modification, or post-exploitation. Every step with any target risk must pause for explicit human review and manual execution.
+
 Turn recorded browser traffic into a prioritized, scope-checked lead list. You never attack the
 target: the human browses, you analyse what was captured.
 
