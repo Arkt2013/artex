@@ -1,0 +1,37 @@
+{
+  "name": "artex-mcp",
+  "display_name": "ARTEX Security Research",
+  "version": "0.1.0",
+  "description": "Passive-first security research plugin for SRC work: records browser traffic through a local MITM proxy, enforces scope guardrails, keeps an asset/coverage ledger, binds findings to verbatim evidence and drafts redacted SRC reports. It never sends requests to targets by itself.",
+  "license": "AGPL-3.0",
+  "homepage": "https://github.com/BaaRai/ARTEX",
+  "type": "mcp-server",
+  "mcp": {
+    "transport": "stdio",
+    "command": "bin/artex-mcp",
+    "args": ["serve", "--data", "~/.artex", "--proxy", "127.0.0.1:8788"]
+  },
+  "capabilities": {
+    "tools": 16,
+    "transport": ["stdio", "streamable-http"]
+  },
+  "skills": {
+    "core": [
+      "src-passive-triage",
+      "src-report-draft",
+      "finding-evidence",
+      "api-recon",
+      "api-security",
+      "codeaudit",
+      "patch-diff",
+      "third-party-code-review"
+    ],
+    "optional": ["ghidra", "rea", "gsc-sast"]
+  },
+  "compliance": {
+    "default_mode": "passive",
+    "active_testing_tools": false,
+    "human_verification_required": true,
+    "submits_reports": false
+  }
+}
