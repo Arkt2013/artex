@@ -37,6 +37,11 @@ func BuildTools(d Deps) []Tool {
 // --- schema helpers ---
 
 func obj(props map[string]any, required ...string) map[string]any {
+	if props == nil {
+		// Strict JSON Schema validators reject "properties": null; an empty
+		// object is the correct shape for a no-argument tool.
+		props = map[string]any{}
+	}
 	m := map[string]any{"type": "object", "properties": props}
 	if len(required) > 0 {
 		m["required"] = required

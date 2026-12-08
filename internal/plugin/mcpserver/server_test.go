@@ -100,3 +100,18 @@ func TestToolErrorBecomesResult(t *testing.T) {
 		t.Errorf("error text missing: %q", text)
 	}
 }
+
+// Strict JSON Schema validators (OpenAI-style hosts) reject "properties": null,
+// so a no-argument tool must serialize properties as an empty object.
+func TestNoArgToolSchemaHasEmptyProperties(t *testing.T) {
+	b, err := json.Marshal(obj(nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), `"properties":{}`) {
+		t.Fatalf("no-arg schema must have an empty properties object, got %s", b)
+	}
+	if strings.Contains(string(b), `"properties":null`) {
+		t.Fatalf("properties must never be null: %s", b)
+	}
+}
