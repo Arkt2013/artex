@@ -13,7 +13,7 @@ ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 PLUGIN_DIR="$ROOT/plugin"
 BIN="$PLUGIN_DIR/bin/artex-mcp"
 DATA_DIR="${ARTEX_DATA_DIR:-$HOME/.artex}"
-PROXY="${ARTEX_MCP_PROXY:-127.0.0.1:8788}"
+PROXY="${ARTEX_MCP_PROXY:-}"
 SERVER_NAME="${ARTEX_MCP_NAME:-artex}"
 AGENTS=""
 BUILD=1
@@ -24,14 +24,14 @@ usage() {
 usage: $0 [options]
 
 Options:
-  --agent <list>   comma-separated: opencode, cursor, gemini, claude, codex
-                   (antigravity reads the gemini settings file)
+  --agent <list>   comma-separated: opencode, antigravity, cursor, gemini, claude, codex
+                   (opencode & antigravity install unified plugin bundles: MCP + skills)
   --all            every agent whose config directory exists
   --data <dir>     plugin data dir (default: \$ARTEX_DATA_DIR or ~/.artex)
-  --proxy <addr>   recording proxy address handed to the server (default 127.0.0.1:8788)
-  --name <name>    MCP server name in the configs (default: artex)
+  --proxy <addr>   recording proxy address handed to the server (default: empty / 0-port)
+  --name <name>    MCP/plugin name in the configs (default: artex)
   --no-build       use the existing $BIN instead of building it
-  --skills         link the bundled skills into the agents' skills directories
+  --skills         link bundled skills for agents without unified plugin bundles (cursor)
   -h, --help
 EOF
 }
@@ -76,17 +76,43 @@ merge_json() {
   else
     mkdir -p "$(dirname "$file")"
   fi
-  python3 - "$file" "$mode" "$SERVER_NAME" "$BIN" "$DATA_DIR" "$PROXY" <<'PY'
+  python3 - "$file" "$mode" "$SERVER_NAME" "$BIN" "$DATA_DIR" "$PROXY" "$PLUGIN_DIR/opencode" <<'PY'
 import json, os, sys
-path, mode, name, binary, data, proxy = sys.argv[1:7]
+path, mode, name, binary, data, proxy, opencode_plugin_dir = sys.argv[1:8]
 cfg = {}
 if os.path.exists(path) and os.path.getsize(path) > 0:
     with open(path) as f:
         cfg = json.load(f)
-entry_stdio = {"command": binary, "args": ["serve", "--data", data, "--proxy", proxy]}
+entry_stdio = {"command": binary, "args": ["serve", "--data", data, f"--proxy={proxy}"]}
 if mode == "opencode":
-    servers = cfg.setdefault("mcp", {}).setdefault("servers", {})
-    servers[name] = {"type": "local", "command": [binary, "serve", "--data", data, "--proxy", proxy], "cwd": os.path.expanduser("~")}
+    # Remove legacy standalone mcp.servers.<name> entry; unified plugin owns MCP + skills.
+    if isinstance(cfg.get("mcp"), dict) and isinstance(cfg["mcp"].get("servers"), dict):
+        cfg["mcp"]["servers"].pop(name, None)
+    plugin_uri = f"file://{opencode_plugin_dir}"
+    default_data = os.path.join(os.path.expanduser("~"), ".artex")
+    plugins = cfg.get("plugins")
+    if not isinstance(plugins, list):
+        plugins = []
+    # Deduplicate any previous entry for this plugin directory
+    cleaned = []
+    for item in plugins:
+        if isinstance(item, str) and item in (plugin_uri, opencode_plugin_dir):
+            continue
+        if isinstance(item, dict) and item.get("package") in (plugin_uri, opencode_plugin_dir):
+            continue
+        cleaned.append(item)
+    opts = {}
+    if data != default_data:
+        opts["dataDir"] = data
+    if proxy != "":
+        opts["proxy"] = proxy
+    if name != "artex":
+        opts["serverName"] = name
+    if opts:
+        cleaned.append({"package": plugin_uri, "options": opts})
+    else:
+        cleaned.append(plugin_uri)
+    cfg["plugins"] = cleaned
 else:
     cfg.setdefault("mcpServers", {})[name] = entry_stdio
 with open(path, "w") as f:
@@ -94,6 +120,45 @@ with open(path, "w") as f:
     f.write("\n")
 PY
   ok "configured $file"
+}
+
+install_antigravity() {
+  local dest="$HOME/.gemini/config/plugins/$SERVER_NAME"
+  mkdir -p "$dest/skills"
+  python3 - "$dest" "$SERVER_NAME" "$BIN" "$DATA_DIR" "$PROXY" <<'PY'
+import json, os, sys
+dest, name, binary, data, proxy = sys.argv[1:6]
+manifest = {
+    "name": name,
+    "displayName": "ARTEX Security Research",
+    "version": "0.1.0",
+    "description": "面向授权 SRC 工作的本地被动安全研究与流量分析插件（16 个 MCP 工具 + 8 个内置规范技能），支持流量录制检索、Scope 合规护栏、资产覆盖率台账与脱敏报告草稿生成。",
+    "homepage": "https://github.com/wyf-yfw/ARTEX",
+    "repository": "https://github.com/wyf-yfw/ARTEX",
+    "suggestedPrompts": [
+        "检查 ARTEX 代理与数据目录状态，并初始化一个新的 SRC 项目工作区",
+        "校验当前目标域名是否在授权 Scope 内，并从已录制流量中同步资产与接口清单",
+        "基于已绑定真实抓包证据的漏洞记录，导出脱敏后的 SRC 报告草稿",
+    ],
+}
+with open(os.path.join(dest, "plugin.json"), "w") as f:
+    json.dump(manifest, f, indent=2, ensure_ascii=False)
+    f.write("\n")
+mcp_cfg = {
+    "mcpServers": {
+        name: {
+            "command": binary,
+            "args": ["serve", "--data", data, f"--proxy={proxy}"],
+        }
+    }
+}
+with open(os.path.join(dest, "mcp_config.json"), "w") as f:
+    json.dump(mcp_cfg, f, indent=2)
+    f.write("\n")
+PY
+  [ -f "$PLUGIN_DIR/README.md" ] && cp "$PLUGIN_DIR/README.md" "$dest/README.md"
+  install_skills "$dest/skills"
+  ok "installed Antigravity unified plugin at $dest"
 }
 
 install_codex() {
@@ -108,7 +173,7 @@ install_codex() {
 
 [mcp_servers.$SERVER_NAME]
 command = "$BIN"
-args = ["serve", "--data", "$DATA_DIR", "--proxy", "$PROXY"]
+args = ["serve", "--data", "$DATA_DIR", "--proxy=$PROXY"]
 EOF
   ok "configured $file"
 }
@@ -143,6 +208,15 @@ install_skills() {
 
 if want opencode && [ -d "$HOME/.config/opencode" ]; then
   merge_json "$HOME/.config/opencode/opencode.json" opencode
+  # Clean legacy standalone symlinks if present (plugin owns skills now)
+  for d in "$PLUGIN_DIR"/skills/*/; do
+    [ -f "$d/SKILL.md" ] || continue
+    id=$(basename "$d")
+    [ -L "$HOME/.config/opencode/skills/$id" ] && rm -f "$HOME/.config/opencode/skills/$id"
+  done
+fi
+if want antigravity && [ -d "$HOME/.gemini/config" ]; then
+  install_antigravity
 fi
 if want cursor && [ -d "$HOME/.cursor" ]; then
   merge_json "$HOME/.cursor/mcp.json" cursor
@@ -158,9 +232,6 @@ if want codex && [ -d "$HOME/.codex" ]; then
 fi
 
 if [ "$SKILLS" = 1 ]; then
-  if want opencode && [ -d "$HOME/.config/opencode" ]; then
-    install_skills "$HOME/.config/opencode/skills"
-  fi
   if want cursor && [ -d "$HOME/.cursor" ]; then
     install_skills "$HOME/.cursor/skills"
   fi
